@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: omnipay
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/omnipay}
+    username: ${DB_USER:omnipay}
+    password: ${DB_PASSWORD:omnipay}
+  flyway:
+    enabled: true
+    schemas: public
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
