@@ -9,3 +9,8 @@ target/
 *.env
 *.log
 .mvn/wrapper/maven-wrapper.jar
+
+### Personal notes (never pushed) ###
+notes/
+
+.jqwik-database
