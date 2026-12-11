@@ -92,7 +92,8 @@ integration test).
 ```powershell
 mvn verify                       # unit and boundary tests
 docker compose up -d             # Postgres :5433, Redis :6379, Kafka :9092
-mvn -pl app -am spring-boot:run  # start the app (health at /actuator/health)
+mvn package -DskipTests          # build the runnable jar
+java -jar app/target/app-0.1.0-SNAPSHOT.jar   # start the app (health at http://localhost:8080/actuator/health)
 ```
 
 ## Security notes

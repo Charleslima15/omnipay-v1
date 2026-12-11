@@ -1,3 +1,4 @@
+name: omnipay-core
 # Local development infrastructure only. Credentials here are throwaway dev values.
 services:
   postgres:
