@@ -21,10 +21,13 @@ spring:
       appPassword: ${DB_PASSWORD:omnipay_app}
 
 server:
-  # Local only until the API has authentication.
+  # Local only: there is no TLS or rate limiting yet.
   address: ${SERVER_ADDRESS:127.0.0.1}
 
 omnipay:
+  admin:
+    # For creating merchants and keys. Empty (the default) switches admin access off.
+    token: ${OMNIPAY_ADMIN_TOKEN:}
   payments:
     simulated:
       # Shared with the (simulated) provider to sign webhooks. Development value only.

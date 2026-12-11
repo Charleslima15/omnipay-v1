@@ -6,6 +6,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.omnipay.identity.IssuedKey;
+import com.omnipay.identity.Merchants;
 import com.omnipay.payments.WebhookProcessing;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -69,11 +71,17 @@ class WebhooksIT {
 
     private final JdbcTemplate admin = TestDatabase.admin(POSTGRES);
 
+    @Autowired
+    Merchants merchants;
+
     private UUID merchant;
+    private String bearer;
 
     @BeforeEach
     void emptyInbox() {
-        merchant = UUID.randomUUID();
+        IssuedKey key = merchants.register("Test shop");
+        merchant = key.merchantId();
+        bearer = "Bearer " + key.apiKey();
         admin.update("delete from payments.webhook_inbox");
     }
 
@@ -87,7 +95,7 @@ class WebhooksIT {
         assertThat(webhooks.processDue()).isEqualTo(1);
         assertStatus(payment, "CAPTURED");
         assertBalance("5003");
-        http.perform(get("/v1/payments/" + payment + "/events").header("Merchant-Id", merchant))
+        http.perform(get("/v1/payments/" + payment + "/events").header("Authorization", bearer))
                 .andExpect(jsonPath("$[-1:].cause").value("WEBHOOK"));
     }
 
@@ -189,7 +197,7 @@ class WebhooksIT {
 
     private UUID pay(String amount) throws Exception {
         String response = http.perform(post("/v1/payments")
-                        .header("Merchant-Id", merchant)
+                        .header("Authorization", bearer)
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"amount\":\"%s\",\"currency\":\"XAF\",\"payerReference\":\"c-1\"}"
@@ -223,12 +231,12 @@ class WebhooksIT {
     }
 
     private void assertStatus(UUID payment, String expected) throws Exception {
-        http.perform(get("/v1/payments/" + payment).header("Merchant-Id", merchant))
+        http.perform(get("/v1/payments/" + payment).header("Authorization", bearer))
                 .andExpect(jsonPath("$.status").value(expected));
     }
 
     private void assertBalance(String expected) throws Exception {
-        http.perform(get("/v1/balances/XAF").header("Merchant-Id", merchant))
+        http.perform(get("/v1/balances/XAF").header("Authorization", bearer))
                 .andExpect(jsonPath("$.balance").value(expected));
     }
 

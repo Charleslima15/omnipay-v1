@@ -44,6 +44,8 @@ class DatabasePermissionsIT {
             "delete from ledger.journals",
             "delete from ledger.checkpoints",
             "delete from ledger.holds",
+            "delete from identity.api_keys",
+            "update identity.api_keys set secret_hash = null",
             "delete from payments.payment_events",
             "delete from payments.webhook_inbox",
             "update payments.webhook_inbox set body = null",

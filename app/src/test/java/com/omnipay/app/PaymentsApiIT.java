@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.omnipay.identity.IssuedKey;
+import com.omnipay.identity.Merchants;
 import com.omnipay.payments.PaymentReconciliation;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -65,11 +67,17 @@ class PaymentsApiIT {
 
     private final JdbcTemplate admin = TestDatabase.admin(POSTGRES);
 
+    @Autowired
+    Merchants merchants;
+
     private UUID merchant;
+    private String bearer;
 
     @BeforeEach
     void newMerchant() {
-        merchant = UUID.randomUUID();
+        IssuedKey key = merchants.register("Test shop");
+        merchant = key.merchantId();
+        bearer = "Bearer " + key.apiKey();
     }
 
     @Test
@@ -81,7 +89,7 @@ class PaymentsApiIT {
         String id = id(created);
 
         balance("XAF", "5000");
-        http.perform(get("/v1/payments/" + id + "/events").header("Merchant-Id", merchant))
+        http.perform(get("/v1/payments/" + id + "/events").header("Authorization", bearer))
                 .andExpect(jsonPath("$[*].to").value(org.hamcrest.Matchers.contains(
                         "CREATED", "PROCESSING", "AUTHORIZED", "CAPTURED")));
         assertThat(count("select count(*) from payments.outbox where aggregate_id = ?::uuid", id)).isEqualTo(4);
@@ -177,9 +185,9 @@ class PaymentsApiIT {
     void anotherMerchantCannotSeeAPayment() throws Exception {
         String id = id(create("key-1", "5000", "XAF").andReturn());
 
-        http.perform(get("/v1/payments/" + id).header("Merchant-Id", UUID.randomUUID()))
+        http.perform(get("/v1/payments/" + id).header("Authorization", "Bearer " + merchants.register("Other shop").apiKey()))
                 .andExpect(status().isNotFound());
-        http.perform(get("/v1/payments/" + id).header("Merchant-Id", merchant))
+        http.perform(get("/v1/payments/" + id).header("Authorization", bearer))
                 .andExpect(status().isOk());
     }
 
@@ -190,7 +198,7 @@ class PaymentsApiIT {
         create("k3", "-5", "XAF").andExpect(status().isBadRequest());
         create("k4", "1e9", "XAF").andExpect(status().isBadRequest());
         create("k5", "5000", "ETH").andExpect(status().isBadRequest());
-        http.perform(post("/v1/payments").header("Merchant-Id", merchant)
+        http.perform(post("/v1/payments").header("Authorization", bearer)
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest()); // no Idempotency-Key
     }
@@ -199,7 +207,7 @@ class PaymentsApiIT {
 
     private ResultActions create(String key, String amount, String currency) throws Exception {
         return http.perform(post("/v1/payments")
-                .header("Merchant-Id", merchant)
+                .header("Authorization", bearer)
                 .header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"amount\":\"%s\",\"currency\":\"%s\",\"payerReference\":\"customer-42\"}"
@@ -207,11 +215,11 @@ class PaymentsApiIT {
     }
 
     private ResultActions refresh(String id) throws Exception {
-        return http.perform(post("/v1/payments/" + id + "/refresh").header("Merchant-Id", merchant));
+        return http.perform(post("/v1/payments/" + id + "/refresh").header("Authorization", bearer));
     }
 
     private void balance(String currency, String expected) throws Exception {
-        http.perform(get("/v1/balances/" + currency).header("Merchant-Id", merchant))
+        http.perform(get("/v1/balances/" + currency).header("Authorization", bearer))
                 .andExpect(jsonPath("$.balance").value(expected));
     }
 

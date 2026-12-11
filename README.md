@@ -94,6 +94,7 @@ mvn verify                       # unit and boundary tests
 docker compose up -d             # Postgres :5433, Redis :6379, Kafka :9092
 mvn package -DskipTests          # build the runnable jar
 java -jar app/target/app-0.1.0-SNAPSHOT.jar   # start the app (health at http://localhost:8080/actuator/health)
+# To create merchants and API keys, set OMNIPAY_ADMIN_TOKEN (16+ characters) before starting
 ```
 
 ## Security notes

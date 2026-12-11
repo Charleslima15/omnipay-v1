@@ -8,6 +8,7 @@ import com.omnipay.payments.PaymentProvider;
 import com.omnipay.shared.money.Currency;
 import com.omnipay.shared.money.Money;
 import java.net.URI;
+import java.security.Principal;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -28,8 +29,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * The payments web API.
  *
- * <p>DEVELOPMENT ONLY: the Merchant-Id header is trusted as given. There is no authentication until the
- * identity module exists, so this must not be exposed to a network.
+ * <p>The caller has already been authenticated by the application. The principal's name is the merchant
+ * id, worked out from the API key and never taken from anything the caller can type.
  */
 @RestController
 @RequestMapping("/v1")
@@ -70,9 +71,10 @@ class PaymentController {
 
     @PostMapping("/payments")
     public ResponseEntity<String> create(
-            @RequestHeader("Merchant-Id") UUID merchantId,
+            Principal caller,
             @RequestHeader("Idempotency-Key") String key,
             @RequestBody CreateRequest request) {
+        UUID merchantId = UUID.fromString(caller.getName());
 
         if (key.isBlank() || key.length() > 255) {
             throw problem(HttpStatus.BAD_REQUEST, "Idempotency-Key must be 1 to 255 characters");
@@ -100,27 +102,31 @@ class PaymentController {
     }
 
     @GetMapping("/payments/{id}")
-    public PaymentView get(@RequestHeader("Merchant-Id") UUID merchantId, @PathVariable("id") UUID id) {
+    public PaymentView get(Principal caller, @PathVariable("id") UUID id) {
+        UUID merchantId = UUID.fromString(caller.getName());
         return PaymentView.of(owned(merchantId, id));
     }
 
     @GetMapping("/payments/{id}/events")
-    public List<PaymentRepository.Event> events(@RequestHeader("Merchant-Id") UUID merchantId,
+    public List<PaymentRepository.Event> events(Principal caller,
                                                 @PathVariable("id") UUID id) {
+        UUID merchantId = UUID.fromString(caller.getName());
         owned(merchantId, id);
         return payments.events(id);
     }
 
     /** Ask the provider for news now, instead of waiting for the reconciliation job. */
     @PostMapping("/payments/{id}/refresh")
-    public PaymentView refresh(@RequestHeader("Merchant-Id") UUID merchantId, @PathVariable("id") UUID id) {
+    public PaymentView refresh(Principal caller, @PathVariable("id") UUID id) {
+        UUID merchantId = UUID.fromString(caller.getName());
         owned(merchantId, id);
         return PaymentView.of(service.refresh(id));
     }
 
     @GetMapping("/balances/{currency}")
-    public BalanceView balance(@RequestHeader("Merchant-Id") UUID merchantId,
+    public BalanceView balance(Principal caller,
                                @PathVariable("currency") String currency) {
+        UUID merchantId = UUID.fromString(caller.getName());
         Currency parsed = parseCurrency(currency);
         return new BalanceView(parsed.name(), ledger.merchantBalance(merchantId, parsed).toDecimalString());
     }
