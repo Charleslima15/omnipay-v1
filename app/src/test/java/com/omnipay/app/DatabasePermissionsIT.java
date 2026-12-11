@@ -43,6 +43,8 @@ class DatabasePermissionsIT {
             "truncate ledger.entries",
             "delete from ledger.journals",
             "delete from ledger.checkpoints",
+            "delete from ledger.holds",
+            "update ledger.holds set amount_minor = 1",
             "update ledger.accounts set allow_negative = true",
             "update ledger.account_balances set allow_negative = true",
             "delete from ledger.account_balances",

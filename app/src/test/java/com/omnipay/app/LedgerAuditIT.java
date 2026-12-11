@@ -68,7 +68,7 @@ class LedgerAuditIT {
     @BeforeEach
     void startWithAnEmptyLedger() throws IOException {
         withoutProtections(() -> admin.execute("truncate ledger.checkpoints, ledger.entries, ledger.journals,"
-                + " ledger.account_balances, ledger.accounts"));
+                + " ledger.account_balances, ledger.holds, ledger.accounts"));
         if (Files.isDirectory(STORE)) {
             try (Stream<Path> files = Files.list(STORE)) {
                 for (Path file : files.toList()) {

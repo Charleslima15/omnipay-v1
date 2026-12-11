@@ -64,17 +64,34 @@ class JdbcLedger implements Ledger {
 
     @Override
     public List<LedgerEntry> post(JournalDraft journal) {
+        return post(journal, null);
+    }
+
+    /** Posting that also consumes a hold. Used by {@link JdbcHolds} inside its own transaction. */
+    List<LedgerEntry> post(JournalDraft journal, Reservation reservation) {
         return transaction.execute(status -> {
             if (!claimJournalId(journal)) {
+                if (reservation != null) {
+                    // Posted earlier without this hold, so it cannot be what captures it.
+                    throw new JournalConflictException(journal.journalId());
+                }
                 return replay(journal);
             }
 
             Map<UUID, AccountState> accounts = lockAccounts(journal);
             Instant postedAt = clock.instant();
+            AccountState reserved = reservation == null ? null : accounts.get(reservation.accountId());
+            if (reservation != null && reserved == null) {
+                throw new LedgerException("A capture must take money from the held account");
+            }
+            BigInteger balanceBefore = reserved == null ? null : reserved.balance;
 
             List<LedgerEntry> entries = new ArrayList<>();
             for (EntryLine line : journal.lines()) {
                 entries.add(accounts.get(line.accountId()).apply(journal.journalId(), line, postedAt));
+            }
+            if (reserved != null) {
+                reserved.consume(reservation.amount(), balanceBefore);
             }
             // Checked on the journal's net effect, before anything else is written.
             accounts.values().forEach(AccountState::requireSufficientFunds);
@@ -145,7 +162,8 @@ class JdbcLedger implements Ledger {
 
     private AccountState lockAccount(UUID accountId) {
         List<AccountState> found = jdbc.query(
-                "select a.account_type, a.currency, b.allow_negative, b.balance_minor, b.last_seq, b.last_hash"
+                "select a.account_type, a.currency, b.allow_negative, b.balance_minor, b.held_minor,"
+                        + " b.last_seq, b.last_hash"
                         + " from ledger.account_balances b join ledger.accounts a on a.id = b.account_id"
                         + " where b.account_id = ? for update of b",
                 (rs, row) -> new AccountState(
@@ -154,6 +172,7 @@ class JdbcLedger implements Ledger {
                         Currency.valueOf(rs.getString("currency")),
                         rs.getBoolean("allow_negative"),
                         minorUnits(rs, "balance_minor"),
+                        minorUnits(rs, "held_minor"),
                         rs.getLong("last_seq"),
                         Hash.of(rs.getBytes("last_hash"))),
                 accountId);
@@ -173,9 +192,10 @@ class JdbcLedger implements Ledger {
     }
 
     private void saveBalance(AccountState account) {
-        jdbc.update("update ledger.account_balances set balance_minor = ?, last_seq = ?, last_hash = ?"
-                        + " where account_id = ?",
-                new BigDecimal(account.balance), account.lastSeq, account.lastHash.bytes(), account.id);
+        jdbc.update("update ledger.account_balances set balance_minor = ?, held_minor = ?, last_seq = ?,"
+                        + " last_hash = ? where account_id = ?",
+                new BigDecimal(account.balance), new BigDecimal(account.held), account.lastSeq,
+                account.lastHash.bytes(), account.id);
     }
 
     static LedgerEntry toEntry(ResultSet rs) throws SQLException {
@@ -190,9 +210,12 @@ class JdbcLedger implements Ledger {
                 Hash.of(rs.getBytes("entry_hash")));
     }
 
-    private static BigInteger minorUnits(ResultSet rs, String column) throws SQLException {
+    static BigInteger minorUnits(ResultSet rs, String column) throws SQLException {
         return rs.getBigDecimal(column).toBigIntegerExact();
     }
+
+    /** The held amount a capture is about to consume. */
+    record Reservation(UUID accountId, Money amount) {}
 
     /** One locked account while a journal is being applied to it. */
     private static final class AccountState {
@@ -201,16 +224,18 @@ class JdbcLedger implements Ledger {
         private final Currency currency;
         private final boolean allowNegative;
         private BigInteger balance;
+        private BigInteger held;
         private long lastSeq;
         private Hash lastHash;
 
         AccountState(UUID id, AccountType type, Currency currency, boolean allowNegative,
-                     BigInteger balance, long lastSeq, Hash lastHash) {
+                     BigInteger balance, BigInteger held, long lastSeq, Hash lastHash) {
             this.id = id;
             this.type = type;
             this.currency = currency;
             this.allowNegative = allowNegative;
             this.balance = balance;
+            this.held = held;
             this.lastSeq = lastSeq;
             this.lastHash = lastHash;
         }
@@ -229,8 +254,18 @@ class JdbcLedger implements Ledger {
             return entry;
         }
 
+        /** Ends a hold of {@code amount}: the journal may take up to that much, and the rest is freed. */
+        void consume(Money amount, BigInteger balanceBefore) {
+            BigInteger taken = balanceBefore.subtract(balance);
+            if (taken.signum() <= 0 || taken.compareTo(amount.amountMinor()) > 0) {
+                throw new LedgerException("A capture must take more than zero and at most the held " + amount
+                        + " from account " + id);
+            }
+            held = held.subtract(amount.amountMinor());
+        }
+
         void requireSufficientFunds() {
-            if (!allowNegative && balance.signum() < 0) {
+            if (!allowNegative && balance.subtract(held).signum() < 0) {
                 throw new InsufficientFundsException(id);
             }
         }

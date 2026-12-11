@@ -105,6 +105,7 @@ class JdbcLedgerAudit implements LedgerAudit {
             List<String> problems = new ArrayList<>();
             long entries = verifyAccounts(problems);
             verifyJournals(problems);
+            verifyHolds(problems);
 
             Map<Long, Checkpoint> inDatabase = databaseCheckpoints();
             long covered = verifyCheckpoints(inDatabase, store.readAll(), problems);
@@ -159,6 +160,15 @@ class JdbcLedgerAudit implements LedgerAudit {
                         + " having sum(case when side = 'DEBIT' then amount_minor else -amount_minor end) <> 0",
                 (rs, row) -> rs.getObject("journal_id", UUID.class))
                 .forEach(id -> problems.add("Journal %s is not balanced".formatted(id)));
+    }
+
+    /** The held amount on each balance row must equal that account's active holds. */
+    private void verifyHolds(List<String> problems) {
+        jdbc.query("select b.account_id from ledger.account_balances b left join ledger.holds h"
+                        + " on h.account_id = b.account_id and h.status = 'ACTIVE'"
+                        + " group by b.account_id, b.held_minor having b.held_minor <> coalesce(sum(h.amount_minor), 0)",
+                (rs, row) -> rs.getObject("account_id", UUID.class))
+                .forEach(id -> problems.add("Account %s: held amount does not match its active holds".formatted(id)));
     }
 
     /** @return the highest entry id protected by a checkpoint */
