@@ -178,7 +178,7 @@ class JdbcLedger implements Ledger {
                 new BigDecimal(account.balance), account.lastSeq, account.lastHash.bytes(), account.id);
     }
 
-    private static LedgerEntry toEntry(ResultSet rs) throws SQLException {
+    static LedgerEntry toEntry(ResultSet rs) throws SQLException {
         return new LedgerEntry(
                 rs.getObject("journal_id", UUID.class),
                 rs.getObject("account_id", UUID.class),
