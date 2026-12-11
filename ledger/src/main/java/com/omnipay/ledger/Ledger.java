@@ -9,6 +9,9 @@ public interface Ledger {
 
     void openAccount(LedgerAccount account);
 
+    /** Like {@link #openAccount}, but does nothing if an account with this id already exists. */
+    void openAccountIfAbsent(LedgerAccount account);
+
     /**
      * Posts a journal atomically: either every line is recorded or none is.
      *

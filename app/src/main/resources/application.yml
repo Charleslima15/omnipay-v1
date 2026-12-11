@@ -20,6 +20,10 @@ spring:
       appUser: ${DB_USER:omnipay_app}
       appPassword: ${DB_PASSWORD:omnipay_app}
 
+server:
+  # Local only until the API has authentication.
+  address: ${SERVER_ADDRESS:127.0.0.1}
+
 management:
   endpoints:
     web:

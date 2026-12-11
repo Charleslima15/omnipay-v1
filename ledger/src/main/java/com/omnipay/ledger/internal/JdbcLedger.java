@@ -63,6 +63,20 @@ class JdbcLedger implements Ledger {
     }
 
     @Override
+    public void openAccountIfAbsent(LedgerAccount account) {
+        transaction.executeWithoutResult(status -> {
+            int inserted = jdbc.update("insert into ledger.accounts (id, account_type, purpose, currency,"
+                            + " allow_negative) values (?,?,?,?,?) on conflict (id) do nothing",
+                    account.id(), account.type().name(), account.purpose().name(), account.currency().name(),
+                    account.allowNegative());
+            if (inserted == 1) {
+                jdbc.update("insert into ledger.account_balances (account_id, allow_negative, last_hash)"
+                        + " values (?,?,?)", account.id(), account.allowNegative(), Hash.GENESIS.bytes());
+            }
+        });
+    }
+
+    @Override
     public List<LedgerEntry> post(JournalDraft journal) {
         return post(journal, null);
     }
