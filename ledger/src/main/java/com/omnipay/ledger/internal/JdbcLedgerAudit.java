@@ -53,7 +53,7 @@ class JdbcLedgerAudit implements LedgerAudit {
 
         return transaction.execute(status -> {
             // One checkpoint writer at a time, and never while a verification is reading.
-            jdbc.execute("lock table ledger.checkpoints in exclusive mode");
+            jdbc.execute("lock table ledger.checkpoint_lock in exclusive mode");
 
             Optional<Checkpoint> previous = databaseCheckpoints().values().stream().reduce((a, b) -> b);
             long after = previous.map(Checkpoint::lastEntryId).orElse(0L);
@@ -92,17 +92,15 @@ class JdbcLedgerAudit implements LedgerAudit {
      * table lock waits for every in-flight insert, so no smaller id can appear after we read the maximum.
      */
     private long highestSettledEntryId() {
-        return transaction.execute(status -> {
-            jdbc.execute("lock table ledger.entries in share mode");
-            return jdbc.queryForObject("select coalesce(max(id), 0) from ledger.entries", Long.class);
-        });
+        return transaction.execute(status ->
+                jdbc.queryForObject("select ledger.settled_entry_id()", Long.class));
     }
 
     @Override
     public VerificationReport verify() {
         return snapshot.execute(status -> {
             // Taken before the first query, so the snapshot includes any checkpoint just being written.
-            jdbc.execute("lock table ledger.checkpoints in share mode");
+            jdbc.execute("lock table ledger.checkpoint_lock in share mode");
 
             List<String> problems = new ArrayList<>();
             long entries = verifyAccounts(problems);

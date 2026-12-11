@@ -27,7 +27,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -43,14 +42,14 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 class LedgerAuditIT {
 
     @Container
-    @ServiceConnection
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
 
     private static final Path WORK = createWorkDirectory();
     private static final Path STORE = WORK.resolve("checkpoints");
 
     @DynamicPropertySource
-    static void checkpointFolders(DynamicPropertyRegistry registry) {
+    static void settings(DynamicPropertyRegistry registry) {
+        TestDatabase.connect(registry, POSTGRES);
         registry.add("omnipay.ledger.checkpoint.key-dir", () -> WORK.resolve("keys").toString());
         registry.add("omnipay.ledger.checkpoint.store-dir", STORE::toString);
     }
@@ -61,15 +60,14 @@ class LedgerAuditIT {
     @Autowired
     LedgerAudit audit;
 
-    @Autowired
-    JdbcTemplate jdbc;
+    private final JdbcTemplate admin = TestDatabase.admin(POSTGRES);
 
     private UUID clearing;
     private UUID alice;
 
     @BeforeEach
     void startWithAnEmptyLedger() throws IOException {
-        withoutProtections(() -> jdbc.execute("truncate ledger.checkpoints, ledger.entries, ledger.journals,"
+        withoutProtections(() -> admin.execute("truncate ledger.checkpoints, ledger.entries, ledger.journals,"
                 + " ledger.account_balances, ledger.accounts"));
         if (Files.isDirectory(STORE)) {
             try (Stream<Path> files = Files.list(STORE)) {
@@ -107,7 +105,7 @@ class LedgerAuditIT {
         deposit("10.00");
         audit.checkpoint();
 
-        withoutProtections(() -> jdbc.update("update ledger.entries set amount_minor = 999999"));
+        withoutProtections(() -> admin.update("update ledger.entries set amount_minor = 999999"));
 
         assertThat(audit.verify().problems()).anyMatch(p -> p.contains("chain broken"));
     }
@@ -116,10 +114,10 @@ class LedgerAuditIT {
     void aTamperedOrDeletedBalanceIsDetected() {
         deposit("10.00");
 
-        jdbc.update("update ledger.account_balances set balance_minor = 1000000 where account_id = ?", alice);
+        admin.update("update ledger.account_balances set balance_minor = 1000000 where account_id = ?", alice);
         assertThat(audit.verify().problems()).anyMatch(p -> p.contains("balance row does not match"));
 
-        jdbc.update("delete from ledger.account_balances where account_id = ?", alice);
+        admin.update("delete from ledger.account_balances where account_id = ?", alice);
         assertThat(audit.verify().problems()).anyMatch(p -> p.contains("has no balance row"));
     }
 
@@ -131,9 +129,9 @@ class LedgerAuditIT {
 
         // A careful attacker removes the whole journal AND rewinds both balance rows to match.
         withoutProtections(() -> {
-            jdbc.update("delete from ledger.entries where journal_id = ?", erased);
-            jdbc.update("delete from ledger.journals where id = ?", erased);
-            jdbc.update("update ledger.account_balances b set balance_minor = 1000, last_seq = 1, last_hash ="
+            admin.update("delete from ledger.entries where journal_id = ?", erased);
+            admin.update("delete from ledger.journals where id = ?", erased);
+            admin.update("update ledger.account_balances b set balance_minor = 1000, last_seq = 1, last_hash ="
                     + " (select entry_hash from ledger.entries e where e.account_id = b.account_id and account_seq = 1)");
         });
 
@@ -148,7 +146,7 @@ class LedgerAuditIT {
         deposit("10.00");
         audit.checkpoint();
 
-        withoutProtections(() -> jdbc.update("update ledger.checkpoints set entry_count = 99"));
+        withoutProtections(() -> admin.update("update ledger.checkpoints set entry_count = 99"));
         assertThat(audit.verify().problems()).anyMatch(p -> p.contains("differs between"));
 
         Files.delete(STORE.resolve("checkpoint-1.properties"));
@@ -196,11 +194,11 @@ class LedgerAuditIT {
     /** What someone with full database rights could do. */
     private void withoutProtections(Runnable attack) {
         List<String> tables = List.of("ledger.entries", "ledger.journals", "ledger.checkpoints");
-        tables.forEach(t -> jdbc.execute("alter table " + t + " disable trigger user"));
+        tables.forEach(t -> admin.execute("alter table " + t + " disable trigger user"));
         try {
             attack.run();
         } finally {
-            tables.forEach(t -> jdbc.execute("alter table " + t + " enable trigger user"));
+            tables.forEach(t -> admin.execute("alter table " + t + " enable trigger user"));
         }
     }
 

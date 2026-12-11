@@ -6,11 +6,19 @@ spring:
       enabled: true
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5433/omnipay}
-    username: ${DB_USER:omnipay}
-    password: ${DB_PASSWORD:omnipay}
+    # The application's own user: it cannot alter or delete ledger history.
+    username: ${DB_USER:omnipay_app}
+    password: ${DB_PASSWORD:omnipay_app}
   flyway:
     enabled: true
     schemas: public
+    # Migrations run as the schema owner, a separate and more powerful user.
+    user: ${DB_MIGRATION_USER:omnipay}
+    password: ${DB_MIGRATION_PASSWORD:omnipay}
+    locations: classpath:db/migration,classpath:db/login
+    placeholders:
+      appUser: ${DB_USER:omnipay_app}
+      appPassword: ${DB_PASSWORD:omnipay_app}
 
 management:
   endpoints:
