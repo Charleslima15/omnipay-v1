@@ -44,24 +44,30 @@ public record LedgerEntry(
      * @param previous the account's latest entry, or null if this is its first
      */
     public static LedgerEntry next(LedgerEntry previous, UUID journalId, EntryLine line, Instant postedAt) {
+        if (previous == null) {
+            return after(0, Hash.GENESIS, journalId, line, postedAt);
+        }
+        if (!previous.accountId().equals(line.accountId())) {
+            throw new IllegalArgumentException("previous entry belongs to a different account");
+        }
+        return after(previous.accountSeq(), previous.hash(), journalId, line, postedAt);
+    }
+
+    /**
+     * Builds the entry that follows a known chain position.
+     *
+     * @param lastSeq  the account's latest sequence number, 0 if it has no entries
+     * @param lastHash the account's latest hash, {@link Hash#GENESIS} if it has no entries
+     */
+    public static LedgerEntry after(long lastSeq, Hash lastHash, UUID journalId, EntryLine line, Instant postedAt) {
+        Objects.requireNonNull(lastHash, "lastHash");
         Objects.requireNonNull(journalId, "journalId");
         Objects.requireNonNull(line, "line");
         Objects.requireNonNull(postedAt, "postedAt");
 
-        long seq;
-        Hash prevHash;
-        if (previous == null) {
-            seq = 1;
-            prevHash = Hash.GENESIS;
-        } else {
-            if (!previous.accountId().equals(line.accountId())) {
-                throw new IllegalArgumentException("previous entry belongs to a different account");
-            }
-            seq = previous.accountSeq() + 1;
-            prevHash = previous.hash();
-        }
+        long seq = lastSeq + 1;
         Instant at = postedAt.truncatedTo(ChronoUnit.MICROS);
-        Hash hash = EntryHasher.compute(prevHash, journalId, line.accountId(), seq, line.side(), line.amount(), at);
-        return new LedgerEntry(journalId, line.accountId(), seq, line.side(), line.amount(), at, prevHash, hash);
+        Hash hash = EntryHasher.compute(lastHash, journalId, line.accountId(), seq, line.side(), line.amount(), at);
+        return new LedgerEntry(journalId, line.accountId(), seq, line.side(), line.amount(), at, lastHash, hash);
     }
 }
