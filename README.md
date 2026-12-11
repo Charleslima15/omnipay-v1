@@ -1,5 +1,7 @@
 # OmniPay Distributed Core
 
+[![tests](https://github.com/Charleslima15/omnipay-v1/actions/workflows/ci.yml/badge.svg)](https://github.com/Charleslima15/omnipay-v1/actions/workflows/ci.yml)
+
 OmniPay is an event-driven payments backend for Pan-African corridors (Nigeria, Kenya, South Africa,
 Ghana, Tanzania, Cameroon). It lets merchants collect money by card, mobile money and stablecoin,
 holds it in an auditable double-entry ledger, screens customers and transactions for fraud and
