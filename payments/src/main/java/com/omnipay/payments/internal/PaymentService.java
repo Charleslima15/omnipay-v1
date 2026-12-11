@@ -70,6 +70,11 @@ class PaymentService implements PaymentReconciliation {
 
     /** Asks the provider what happened and applies the answer. */
     Payment refresh(UUID id) {
+        return refresh(id, "RECONCILIATION");
+    }
+
+    /** @param cause what prompted the question, recorded in the payment's history */
+    Payment refresh(UUID id, String cause) {
         Payment payment = get(id);
         if (payment.status() == CREATED) {
             return process(id); // never sent to the provider
@@ -77,7 +82,7 @@ class PaymentService implements PaymentReconciliation {
         if (payment.status() != PROCESSING && payment.status() != UNKNOWN && payment.status() != REQUIRES_ACTION) {
             return payment;
         }
-        return apply(id, provider.status(id, payment.amount()), "RECONCILIATION");
+        return apply(id, provider.status(id, payment.amount()), cause);
     }
 
     @Override

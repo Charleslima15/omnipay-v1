@@ -24,6 +24,12 @@ server:
   # Local only until the API has authentication.
   address: ${SERVER_ADDRESS:127.0.0.1}
 
+omnipay:
+  payments:
+    simulated:
+      # Shared with the (simulated) provider to sign webhooks. Development value only.
+      webhook-secret: ${SIMULATED_WEBHOOK_SECRET:dev-only-not-a-real-secret}
+
 management:
   endpoints:
     web:
